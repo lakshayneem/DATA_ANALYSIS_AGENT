@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f5f7f4;
+  color: #18202a;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+pre {
+  margin: 0;
+}
+
