@@ -1,4 +1,5 @@
 import os
+import logging
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -7,6 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from .routers import analyze, sandbox
 
 load_dotenv()
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
 
 
 def _cors_origins() -> list[str]:
@@ -30,4 +35,3 @@ app.include_router(analyze.router)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-

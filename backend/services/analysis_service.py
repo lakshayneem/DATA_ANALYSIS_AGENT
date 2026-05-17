@@ -1,5 +1,9 @@
-from .daytona_service import daytona_service
+import asyncio
+
+from .daytona_service import SandboxNotFoundError, daytona_service
 from .llm_service import fix_code, generate_code
+
+_MAX_OUTPUT_CHARS = 4_000
 
 
 async def analyze(
@@ -9,11 +13,16 @@ async def analyze(
     history: list[dict[str, str]],
     max_retries: int = 3,
 ) -> dict:
-    code = generate_code(question, schema, history)
+    code = await asyncio.to_thread(generate_code, question, schema, history)
+
+    output = ""
+    exit_code = 1
 
     for attempt in range(1, max_retries + 1):
         try:
             output, exit_code = await daytona_service.run_code(sandbox_id, code)
+        except SandboxNotFoundError:
+            raise
         except Exception as exc:
             output = str(exc)
             exit_code = 1
@@ -29,10 +38,11 @@ async def analyze(
             }
 
         if attempt < max_retries:
-            code = fix_code(code, output, question)
+            truncated = output[:_MAX_OUTPUT_CHARS]
+            code = await asyncio.to_thread(fix_code, code, truncated, question)
 
     return {
-        "answer": f"Could not compute after {max_retries} attempts.\n\nLast error:\n{output}",
+        "answer": f"Could not compute after {max_retries} attempts.\n\nLast error:\n{output[:_MAX_OUTPUT_CHARS]}",
         "chart_base64": None,
         "code": code,
         "exit_code": exit_code,

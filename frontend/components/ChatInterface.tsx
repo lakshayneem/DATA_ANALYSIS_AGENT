@@ -3,32 +3,47 @@
 import { useEffect, useRef, useState } from "react"
 import { SendHorizontal } from "lucide-react"
 import { analyze } from "@/lib/api"
+import type { DatasetProfile } from "@/lib/dataset"
 import MessageBubble, { type Message } from "./MessageBubble"
+import SuggestedPrompts from "./SuggestedPrompts"
+import TypingIndicator from "./TypingIndicator"
 
 type Props = {
   sandboxId: string
   schema: string
+  dataset: DatasetProfile
+  seedPrompt?: string
+  onSeedPromptUsed?: () => void
 }
 
-export default function ChatInterface({ sandboxId, schema }: Props) {
+export default function ChatInterface({ sandboxId, schema, dataset, seedPrompt, onSeedPromptUsed }: Props) {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      content: `Sandbox ready.\n\n${schema}\n\nAsk anything about this CSV.`,
+      content: `Dataset loaded: **${dataset.filename}**\n\n${schema}\n\nAsk for summaries, outliers, ranked rows, correlations, or a chart.`,
     },
   ])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, loading])
 
-  const send = async () => {
-    if (!input.trim() || loading) return
-    const question = input.trim()
+  useEffect(() => {
+    if (!seedPrompt) return
+    setInput(seedPrompt)
+    onSeedPromptUsed?.()
+    textareaRef.current?.focus()
+  }, [onSeedPromptUsed, seedPrompt])
+
+  const send = async (value = input) => {
+    if (!value.trim() || loading) return
+    const question = value.trim()
     setInput("")
+    if (textareaRef.current) textareaRef.current.style.height = "auto"
 
     const userMsg: Message = { role: "user", content: question }
     const history = messages
@@ -64,44 +79,51 @@ export default function ChatInterface({ sandboxId, schema }: Props) {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex-1 overflow-y-auto px-4 py-5">
-        <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="flex h-full flex-col bg-[rgb(var(--bg))]">
+      <div className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+        <div className="mx-auto flex max-w-5xl flex-col gap-5">
           {messages.map((m, i) => (
             <MessageBubble key={i} msg={m} />
           ))}
-          {loading && (
-            <div className="flex items-center gap-2 pl-2 text-sm text-ink/55">
-              <span className="h-2 w-2 animate-bounce bg-ink/35 [animation-delay:0ms]" />
-              <span className="h-2 w-2 animate-bounce bg-ink/35 [animation-delay:150ms]" />
-              <span className="h-2 w-2 animate-bounce bg-ink/35 [animation-delay:300ms]" />
-            </div>
-          )}
+          {loading && <TypingIndicator />}
           <div ref={bottomRef} />
         </div>
       </div>
 
-      <div className="border-t border-ink/10 bg-white px-4 py-4">
-        <div className="mx-auto flex max-w-5xl gap-2">
-          <input
-            className="min-h-11 flex-1 border border-ink/15 px-4 text-sm outline-none transition focus:border-leaf"
+      <div className="border-t border-[rgb(var(--line))] bg-[rgba(var(--panel),0.95)] px-4 py-4 backdrop-blur lg:px-8">
+        <div className="mx-auto max-w-5xl space-y-3">
+          <SuggestedPrompts dataset={dataset} disabled={loading} onSelect={setInput} />
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={textareaRef}
+              className="max-h-40 min-h-12 flex-1 resize-none border border-[rgb(var(--line))] bg-[rgb(var(--panel-soft))] px-4 py-3 text-sm leading-relaxed text-[rgb(var(--text))] outline-none transition placeholder:text-[rgb(var(--muted))] focus:border-[rgb(var(--accent))]"
             placeholder="Ask about your data..."
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+              rows={1}
+              onChange={(e) => setInput(e.target.value)}
+              onInput={(event) => {
+                const target = event.currentTarget
+                target.style.height = "auto"
+                target.style.height = `${Math.min(target.scrollHeight, 160)}px`
+              }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void send()
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault()
+                  void send()
+                }
             }}
             disabled={loading}
           />
           <button
             onClick={() => void send()}
             disabled={loading || !input.trim()}
-            className="grid min-h-11 w-12 place-items-center bg-leaf text-white transition hover:bg-leaf/90 disabled:cursor-not-allowed disabled:opacity-45"
+              className="grid min-h-12 w-12 place-items-center bg-[rgb(var(--accent))] text-[rgb(var(--accent-ink))] transition hover:bg-[rgb(var(--accent-strong))] disabled:cursor-not-allowed disabled:opacity-45"
             title="Send question"
             type="button"
           >
             <SendHorizontal className="h-5 w-5" />
           </button>
+          </div>
         </div>
       </div>
     </div>

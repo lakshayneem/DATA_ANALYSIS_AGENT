@@ -1,9 +1,10 @@
+import ast
 import os
 import re
-import ast
+from functools import lru_cache
 
-from openai import OpenAI
 from dotenv import load_dotenv
+from openai import OpenAI
 
 load_dotenv()
 
@@ -13,26 +14,27 @@ SYSTEM_PROMPT = """You are a data analyst writing Python code using pandas and m
 
 Rules:
 - The CSV is available at /home/daytona/data.csv. ALWAYS read it with: df = pd.read_csv('/home/daytona/data.csv')
-- Import pandas as pd, matplotlib.pyplot as plt, and seaborn as sns at the top.
+- Import pandas as pd, matplotlib.pyplot as plt, seaborn as sns, and warnings at the top.
+- Suppress noisy FutureWarning/UserWarning output before analysis.
 - Use matplotlib's Agg backend implicitly; do not open windows or interactive displays.
 - For charts: save to /home/daytona/chart.png using plt.savefig('/home/daytona/chart.png', bbox_inches='tight', dpi=150), then plt.close().
 - NEVER use plt.show().
-- Print the final answer clearly with print().
+- Print the final answer clearly with print() as a concise natural-language explanation.
+- Do not end code with a bare pandas DataFrame/Series/expression. If showing a table, print a short labeled table with .to_string().
+- If using seaborn barplot with a palette, set hue to the categorical axis and legend=False to avoid warnings.
 - For descriptive questions like "what does this data represent?", still write Python code that inspects df columns, shape, dtypes, sample values, and prints a concise natural-language answer.
 - Keep code concise, deterministic, and correct.
 - Return ONLY raw Python code, no explanation, no markdown fences.
 """
 
 
-def _ensure_configured() -> None:
-    if not os.getenv("LLM_GATEWAY_API_KEY"):
-        raise RuntimeError("LLM_GATEWAY_API_KEY is not set.")
-
-
+@lru_cache(maxsize=1)
 def _client() -> OpenAI:
-    _ensure_configured()
+    api_key = os.environ.get("LLM_GATEWAY_API_KEY")
+    if not api_key:
+        raise RuntimeError("LLM_GATEWAY_API_KEY is not set.")
     return OpenAI(
-        api_key=os.environ["LLM_GATEWAY_API_KEY"],
+        api_key=api_key,
         base_url=os.getenv("LLM_GATEWAY_BASE_URL", "https://imllm.intermesh.net/v1"),
     )
 
@@ -44,6 +46,8 @@ def _strip_code_fences(text: str) -> str:
 
 
 def _is_valid_python(code: str) -> bool:
+    if not code:
+        return False
     try:
         ast.parse(code)
     except SyntaxError:
@@ -54,19 +58,14 @@ def _is_valid_python(code: str) -> bool:
 def _fallback_summary_code(question: str) -> str:
     safe_question = repr(question)
     return f"""import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
-
+import warnings
+warnings.filterwarnings('ignore')
 df = pd.read_csv('/home/daytona/data.csv')
 print("Question: " + {safe_question})
 print()
-print("This dataset appears to represent a table with " + str(df.shape[0]) + " rows and " + str(df.shape[1]) + " columns.")
+print("Shape: " + str(df.shape[0]) + " rows x " + str(df.shape[1]) + " columns")
 print("Columns: " + ", ".join(map(str, df.columns.tolist())))
 print()
-print("Column types:")
-print(df.dtypes.to_string())
-print()
-print("First 5 rows:")
 print(df.head(5).to_string(index=False))
 """
 
@@ -87,7 +86,6 @@ def generate_code(question: str, schema: str, history: list[dict[str, str]]) -> 
             "content": f"CSV schema and preview:\n{schema}\n\nQuestion: {question}",
         },
     ]
-
     response = _client().chat.completions.create(
         model=MODEL,
         max_tokens=1400,
